@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.List;
 import javax.swing.Timer;
+import javax.sound.sampled.*;
 
 
 public class MazeRunner2D extends JPanel implements KeyListener {
@@ -44,16 +45,16 @@ public class MazeRunner2D extends JPanel implements KeyListener {
     private Timer menuAnimationTimer;
     private final Random random = new Random();
     
-    // COINS SYSTEM (dari kode kedua)
+    // COINS SYSTEM 
     private Set<Point> coins = new HashSet<>();
     private int collectedCoins = 0;
     private Image coinImage, coinGateImage;
     
-    // IMAGES (dari kode pertama untuk karakter, kode kedua untuk lainnya)
+    // IMAGES 
     private Image wallImage, floorImage, finishImage, startImage;
     private Image monsterImage1, monsterImage2;
     
-    // CHARACTER SYSTEM (dari kode pertama)
+    // CHARACTER SYSTEM 
     private Image[] characterImages = new Image[6];
     private Image playerImage;
     private int selectedCharacter = 0;
@@ -70,7 +71,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         new Color(100, 255, 255)
     };
     
-    // MENU SYSTEM (dari kode pertama dengan animasi kode kedua)
+    // MENU SYSTEM 
     private Image menuBackgroundImage;
     private Image menuTitleImage;
     private int mouseX = -1, mouseY = -1;
@@ -82,8 +83,8 @@ public class MazeRunner2D extends JPanel implements KeyListener {
     private boolean playButtonHovered = false; // Tombol PLAY di character select
     private boolean backButtonHovered = false; // Tombol BACK di character select
     private boolean[] winButtonHovered = {false, false, false}; // Win screen: Home, Play Again, Close
-    
-    // ANIMATION SYSTEM (dari kode kedua)
+
+    // ANIMATION SYSTEM 
     private class Sprinkle {
         float x, y, size, speedX, speedY, alpha;
         Color color;
@@ -168,7 +169,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
     // ALERT SYSTEM (dari kode kedua)
     private String alertText = "";
     private long alertTime = 0;
-    
+
     // A* PATHFINDING (dari kode kedua)
     private static class Node implements Comparable<Node> {
         Point pos; Node parent; int g, h, f;
@@ -179,6 +180,16 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         @Override public boolean equals(Object o) { return o instanceof Node && ((Node)o).pos.equals(pos); }
         @Override public int hashCode() { return pos.hashCode(); }
     }
+
+    // ==================== SOUND SYSTEM ====================
+    private Clip menuMusic;
+    private Clip victorySound;
+    private Clip defeatSound;
+    private Clip monsterSpawnSound;
+    
+    // Music control
+    private boolean musicEnabled = true;
+    private boolean soundsEnabled = true;
     
     // CONSTRUCTOR
     public MazeRunner2D() {
@@ -193,6 +204,9 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         // Initialize animations
         for (int i = 0; i < 150; i++) confettiList.add(new Confetti());
         for (int i = 0; i < 100; i++) sprinkles.add(new Sprinkle());
+        
+        // Initialize sounds
+        initializeSounds();
         
         // Mouse listeners
         addMouseListener(new MouseAdapter() {
@@ -251,6 +265,181 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         menuAnimationTimer.start();
         generateMaze();
     }
+    
+    // ==================== SOUND INITIALIZATION ====================
+    private void initializeSounds() {
+        try {
+            // Coba load 4 file suara
+            menuMusic = loadSoundClip("sounds/menu.wav");
+            victorySound = loadSoundClip("sounds/victory.wav");
+            defeatSound = loadSoundClip("sounds/defeat.wav");
+            monsterSpawnSound = loadSoundClip("sounds/munculmonster.wav");
+            
+            // Jika file tidak ditemukan, buat suara default
+            if (menuMusic == null) menuMusic = createDefaultMenuSound();
+            if (victorySound == null) victorySound = createDefaultVictorySound();
+            if (defeatSound == null) defeatSound = createDefaultDefeatSound();
+            if (monsterSpawnSound == null) monsterSpawnSound = createDefaultMonsterSound();
+            
+            // Start menu music
+            if (musicEnabled && menuMusic != null) {
+                menuMusic.loop(Clip.LOOP_CONTINUOUSLY);
+            }
+            
+        } catch (Exception e) {
+            System.err.println("Warning: Could not load sound files. Using beeps.");
+            e.printStackTrace();
+        }
+    }
+    
+    private Clip loadSoundClip(String filename) {
+        try {
+            File soundFile = new File(filename);
+            if (!soundFile.exists()) {
+                // Coba load dari resources
+                java.net.URL resource = getClass().getResource("/" + filename);
+                if (resource != null) {
+                    soundFile = new File(resource.toURI());
+                } else {
+                    // Coba cari di folder images juga
+                    soundFile = new File("images/" + filename);
+                }
+            }
+            
+            if (soundFile.exists()) {
+                AudioInputStream audioInputStream = AudioSystem.getAudioInputStream(soundFile);
+                Clip clip = AudioSystem.getClip();
+                clip.open(audioInputStream);
+                return clip;
+            }
+            System.err.println("Sound file not found: " + filename);
+        } catch (Exception e) {
+            System.err.println("Error loading sound file: " + filename);
+        }
+        return null;
+    }
+    
+    // Buat suara default jika file tidak ada
+    private Clip createDefaultMenuSound() {
+        try {
+            Clip clip = AudioSystem.getClip();
+            // Buat nada menu sederhana
+            byte[] buffer = new byte[44100]; // 1 detik
+            for (int i = 0; i < buffer.length; i++) {
+                double angle = i / 44100.0 * 440.0 * 2.0 * Math.PI; // A4
+                buffer[i] = (byte)(Math.sin(angle) * 127);
+            }
+            AudioFormat format = new AudioFormat(44100, 8, 1, true, false);
+            AudioInputStream ais = new AudioInputStream(
+                new java.io.ByteArrayInputStream(buffer), format, buffer.length
+            );
+            clip.open(ais);
+            return clip;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    
+    private Clip createDefaultVictorySound() {
+        try {
+            Clip clip = AudioSystem.getClip();
+            // Nada kemenangan sederhana: do mi sol
+            byte[] buffer = new byte[44100 * 2]; // 2 detik
+            AudioFormat format = new AudioFormat(44100, 8, 1, true, false);
+            
+            for (int i = 0; i < buffer.length; i++) {
+                double freq;
+                if (i < 44100 / 2) freq = 523.25; // C5
+                else if (i < 44100) freq = 659.25; // E5
+                else if (i < 44100 * 1.5) freq = 783.99; // G5
+                else freq = 1046.50; // C6
+                
+                double angle = i / 44100.0 * freq * 2.0 * Math.PI;
+                buffer[i] = (byte)(Math.sin(angle) * 127);
+            }
+            
+            AudioInputStream ais = new AudioInputStream(
+                new java.io.ByteArrayInputStream(buffer), format, buffer.length
+            );
+            clip.open(ais);
+            return clip;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    
+    private Clip createDefaultDefeatSound() {
+        try {
+            Clip clip = AudioSystem.getClip();
+            // Nada kekalahan: rendah dan turun
+            byte[] buffer = new byte[44100]; // 1 detik
+            AudioFormat format = new AudioFormat(44100, 8, 1, true, false);
+            
+            for (int i = 0; i < buffer.length; i++) {
+                double freq = 220.0 * (1.0 - i / (double)buffer.length); // Turun dari 220Hz ke 0Hz
+                double angle = i / 44100.0 * freq * 2.0 * Math.PI;
+                buffer[i] = (byte)(Math.sin(angle) * 127 * (1.0 - i / (double)buffer.length));
+            }
+            
+            AudioInputStream ais = new AudioInputStream(
+                new java.io.ByteArrayInputStream(buffer), format, buffer.length
+            );
+            clip.open(ais);
+            return clip;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    
+    private Clip createDefaultMonsterSound() {
+        try {
+            Clip clip = AudioSystem.getClip();
+            // Suara monster: growl rendah
+            byte[] buffer = new byte[44100]; // 1 detik
+            AudioFormat format = new AudioFormat(44100, 8, 1, true, false);
+            
+            for (int i = 0; i < buffer.length; i++) {
+                // Kombinasi beberapa frekuensi rendah
+                double angle1 = i / 44100.0 * 80.0 * 2.0 * Math.PI;
+                double angle2 = i / 44100.0 * 120.0 * 2.0 * Math.PI;
+                double angle3 = i / 44100.0 * 200.0 * 2.0 * Math.PI;
+                buffer[i] = (byte)((Math.sin(angle1) * 0.5 + Math.sin(angle2) * 0.3 + Math.sin(angle3) * 0.2) * 127);
+            }
+            
+            AudioInputStream ais = new AudioInputStream(
+                new java.io.ByteArrayInputStream(buffer), format, buffer.length
+            );
+            clip.open(ais);
+            return clip;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+    
+    private void playSound(Clip clip) {
+        if (clip != null && soundsEnabled) {
+            if (clip.isRunning()) {
+                clip.stop();
+            }
+            clip.setFramePosition(0);
+            clip.start();
+        }
+    }
+    
+    private void stopMusic() {
+        if (menuMusic != null && menuMusic.isRunning()) {
+            menuMusic.stop();
+        }
+    }
+    
+    private void startMenuMusic() {
+        if (musicEnabled && menuMusic != null) {
+            menuMusic.setFramePosition(0);
+            menuMusic.loop(Clip.LOOP_CONTINUOUSLY);
+        }
+    }
+    
+    // ==================== END SOUND SYSTEM ====================
     
     private void loadAllImages() {
         // Load game images dari kode kedua
@@ -367,7 +556,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         g.dispose();
         return img;
     }
-    
+
     // MENU METHODS (dari kode pertama dengan animasi kode kedua)
     private void updateHover() {
         if (state == GameState.MENU) {
@@ -377,8 +566,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
             int startY = charPreviewY + 200;
             for (int i = 0; i < 3; i++) {
                 int y = startY + i * 55;
-                buttonHovered[i] = mouseX >= centerX - 110 && mouseX <= centerX + 110 && 
-                                  mouseY >= y - 20 && mouseY <= y + 20;
+                buttonHovered[i] = mouseX >= centerX - 110 && mouseX <= centerX + 110 && mouseY >= y - 20 && mouseY <= y + 20;
             }
         } else if (state == GameState.CHARACTER_SELECT) {
             int startX = (getWidth() - 400) / 2;
@@ -427,8 +615,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
             int buttonX = startX + i * (buttonWidth + buttonSpacing);
             
             // Periksa apakah mouse di atas tombol
-            winButtonHovered[i] = mouseX >= buttonX && mouseX <= buttonX + buttonWidth &&
-                                 mouseY >= buttonY && mouseY <= buttonY + buttonHeight;
+            winButtonHovered[i] = mouseX >= buttonX && mouseX <= buttonX + buttonWidth && mouseY >= buttonY && mouseY <= buttonY + buttonHeight;
         }
     }
     
@@ -540,6 +727,10 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         winScreenScale = 0f; winScreenAlpha = 0f; confettiAlpha = 0f;
         winAnimationActive = false;
         monsterTimer.stop(); winAnimationTimer.stop(); confettiTimer.stop();
+        
+        // Sound: Stop menu music saat mulai game
+        stopMusic();
+        
         startTime = System.currentTimeMillis();
         repaint();
         requestFocusInWindow();
@@ -549,6 +740,10 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         state = GameState.MENU;
         monsterTimer.stop(); winAnimationTimer.stop(); confettiTimer.stop();
         menuAnimationTimer.start();
+        
+        // Sound: Start menu music saat kembali ke menu
+        startMenuMusic();
+        
         repaint();
     }
     
@@ -626,12 +821,23 @@ public class MazeRunner2D extends JPanel implements KeyListener {
             spawnMonster(1, startX, startY);
             monster1Active = true;
             showAlert("MONSTER DARI BELAKANG MUNCUL!", Color.RED);
+            
+            // Sound: Play monster spawn sound
+            if (monsterSpawnSound != null) {
+                playSound(monsterSpawnSound);
+            }
+            
             monsterTimer.start();
         }
         if (!monster2Active && stepsSinceStart >= SPAWN_MONSTER2) {
             spawnMonster(2, finishX, finishY);
             monster2Active = true;
             showAlert("MONSTER DARI DEPAN DATANG!", new Color(200,0,255));
+            
+            // Sound: Play monster spawn sound
+            if (monsterSpawnSound != null) {
+                playSound(monsterSpawnSound);
+            }
         }
     }
     
@@ -730,8 +936,16 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         if ((monster1Active && playerX==monster1X && playerY==monster1Y) ||
             (monster2Active && playerX==monster2X && playerY==monster2Y)) {
             
+            // Sound: Play defeat sound
+            if (defeatSound != null) {
+                playSound(defeatSound);
+            }
+            
             state = GameState.MENU;
             monsterTimer.stop();
+            
+            // Sound: Start menu music saat kembali ke menu
+            startMenuMusic();
             
             JOptionPane.showMessageDialog(this, 
                 "💀 GAME OVER!\n\n" +
@@ -746,6 +960,11 @@ public class MazeRunner2D extends JPanel implements KeyListener {
     }
     
     private void winGame() {
+        // Sound: Play victory sound
+        if (victorySound != null) {
+            playSound(victorySound);
+        }
+        
         state = GameState.WIN;
         monsterTimer.stop();
         finalTime = (System.currentTimeMillis() - startTime) / 1000;
@@ -759,7 +978,10 @@ public class MazeRunner2D extends JPanel implements KeyListener {
     @Override
     public void keyPressed(KeyEvent e) {
         int key = e.getKeyCode();
-        if (key == KeyEvent.VK_ESCAPE) { goToMenu(); return; }
+        if (key == KeyEvent.VK_ESCAPE) { 
+            goToMenu(); 
+            return; 
+        }
         if (state == GameState.WIN) {
             if (key == KeyEvent.VK_R) startGame();
             else if (key == KeyEvent.VK_H) goToMenu();
@@ -774,7 +996,10 @@ public class MazeRunner2D extends JPanel implements KeyListener {
                     repaint();
                 }
             } else if (key == KeyEvent.VK_ENTER) startGame();
-            else if (key == KeyEvent.VK_ESCAPE) { state = GameState.MENU; repaint(); }
+            else if (key == KeyEvent.VK_ESCAPE) { 
+                state = GameState.MENU; 
+                repaint(); 
+            }
             return;
         }
         if (state != GameState.PLAYING) return;
@@ -819,11 +1044,11 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         }
     }
     
-    // MENU (dari kode pertama dengan animasi kode kedua)
+    // MENU 
     private void drawMenu(Graphics2D g) {
         menuAnimTime = System.currentTimeMillis();
         
-        // Draw sprinkle background dari kode kedua
+        // Draw sprinkle background 
         for (Sprinkle s : sprinkles) s.draw(g);
         
         // Background image atau gradient
@@ -839,7 +1064,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         g.setColor(new Color(0,0,0,130));
         g.fillRect(0,0,getWidth(),getHeight());
         
-        // ANIMASI BINTANG (dari kode kedua)
+        // ANIMASI BINTANG
         g.setColor(Color.WHITE);
         for (int i = 0; i < 70; i++) {
             double speed = 0.0005 + i * 0.00002;
@@ -852,7 +1077,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
             g.fillOval(x,y,size,size);
         }
         
-        // JUDUL (dari kode pertama)
+        // JUDUL
         int titleFontSize = Math.min(100, getWidth() / 12);
         Font titleFont = new Font("Arial Black", Font.BOLD, titleFontSize);
         String title = "MAZE RUNNER 2D";
@@ -874,7 +1099,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         g.setColor(new Color(255,255,255,100));
         g.drawString(title, titleX - 1, titleY - 1);
         
-        // PREVIEW KARAKTER (dari kode pertama)
+        // PREVIEW KARAKTER 
         int charPreviewSize = Math.min(CELL_SIZE * 3, getWidth() / 5);
         int charPreviewX = getWidth() / 2 - charPreviewSize / 2;
         int charPreviewY = titleY + 70;
@@ -902,7 +1127,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
         fm = g.getFontMetrics();
         g.drawString(subtitle, (getWidth() - fm.stringWidth(subtitle)) / 2, nameY + 25);
         
-        // TOMBOL MENU (dari kode pertama)
+        // TOMBOL MENU 
         int centerX = getWidth() / 2;
         int startY = nameY + 70;
         String[] buttons = {"👤 CHOOSE CHARACTER", "📖 HOW TO PLAY", "🚪 EXIT"};
@@ -946,8 +1171,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
             int x = (getWidth() - instfm.stringWidth(instructions[i])) / 2;
             g.drawString(instructions[i], x, instY + i * 25);
         }
-
-        // Footer
+// Footer
         int footerFontSize = Math.min(30, getWidth() / 50);
         g.setFont(new Font("Monospaced", Font.ITALIC, footerFontSize));
         g.setColor(new Color(255,255,255,150));
@@ -1245,7 +1469,7 @@ GradientPaint backGrad = backButtonHovered ?
             g.fillOval(playerX*CELL_SIZE+4, playerY*CELL_SIZE+4, CELL_SIZE-8, CELL_SIZE-8);
         }
         
-        // Draw HUD (dari kode kedua)
+        // Draw HUD 
         drawHUD(g);
         
         // Draw alert jika ada
@@ -1309,7 +1533,7 @@ GradientPaint backGrad = backButtonHovered ?
         }
     }
     
-    // WIN SCREEN (dari kode kedua dengan tambahan karakter dari kode pertama)
+    // WIN SCREEN 
     private void drawWinScreen(Graphics2D g) {
     // Draw confetti
     g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, confettiAlpha));
@@ -1356,7 +1580,7 @@ GradientPaint backGrad = backButtonHovered ?
         g.drawString(congratsLines[i], textX, congratsY + i*60);
     }
     
-    // TAMBAHAN: Gambar karakter besar yang menang (dari kode pertama)
+    // TAMBAHAN: Gambar karakter besar yang menang 
     int charSize = CELL_SIZE * 3;
     int charX = centerX - charSize / 2;
     int charY = congratsY + 30;
