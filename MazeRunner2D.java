@@ -269,7 +269,7 @@ public class MazeRunner2D extends JPanel implements KeyListener {
     // ==================== SOUND INITIALIZATION ====================
     private void initializeSounds() {
         try {
-            // Coba load 4 file suara game
+            // Coba load 4 file suara game mazerunner
             menuMusic = loadSoundClip("sounds/menu.wav");
             victorySound = loadSoundClip("sounds/victory.wav");
             defeatSound = loadSoundClip("sounds/defeat.wav");
